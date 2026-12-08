@@ -1,0 +1,21 @@
+export const THEME_TOKENS = {
+  colors: {
+    canvas: "#FFFDF9",
+    surface: "#FFFFFF",
+    surfaceSoft: "#F6F1E7",
+    ink: "#1E2433",
+    inkMuted: "#525D73",
+    borderSoft: "#E7DFD1",
+    primary: "#3B6EF5",
+    primaryDark: "#2856D6",
+    primarySoft: "#E9F0FF",
+    secondary: "#FF7A59",
+    secondarySoft: "#FFF0EB",
+    accent: "#18B882",
+    accentSoft: "#E6FBF3",
+    sunny: "#F5B727",
+    sunnySoft: "#FEF6DC",
+    lavender: "#7E63F4",
+    lavenderSoft: "#F0ECFF",
+  },
+} as const;

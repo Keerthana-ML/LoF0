@@ -1,0 +1,354 @@
+// Portable Prisma schema (SQLite locally; switch provider to "postgresql" when deploying to Postgres)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum StudentStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum ItemStatus {
+  REPORTED
+  ACTIVE
+  CONTACT_REQUESTED
+  VERIFICATION_PENDING
+  VERIFICATION_SUCCESSFUL
+  HANDOVER_PENDING
+  DEPOSITED_AT_SECURITY_DESK
+  SUCCESSFULLY_RETURNED
+  DISPUTED
+  REJECTED
+  ARCHIVED
+}
+
+enum HandoverMethod {
+  DIRECT
+  SECURITY_DESK
+  AUTHORIZED_REPRESENTATIVE
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+model CollegeSettings {
+  id                  String   @id @default(cuid())
+  name                String
+  allowedEmailDomain  String   @unique
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  students            Student[]
+  lostReports         LostReport[]
+  foundReports        FoundReport[]
+  admins              AdminAccount[]
+  securityDesk        SecurityDeskSettings?
+}
+
+model Student {
+  id              String        @id @default(cuid())
+  collegeId       String
+  fullName        String?
+  email           String        @unique
+  passwordHash    String
+  phone           String?
+  emailVerifiedAt DateTime?
+  status          StudentStatus @default(ACTIVE)
+  role            Role          @default(STUDENT)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  college              CollegeSettings        @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  sessions             Session[]
+  otpCodes             OtpCode[]
+  lostReports          LostReport[]
+  foundReports         FoundReport[]
+  sentContactRequests  ContactRequest[]       @relation("RequesterContactRequests")
+  messages             Message[]
+  verificationAttempts VerificationAttempt[]
+  handoverInitiated    HandoverRecord[]       @relation("FinderHandover")
+  handoverReceived     HandoverRecord[]       @relation("OwnerHandover")
+  returnConfirmations  ReturnConfirmation[]
+  notifications        Notification[]
+  authorizedReps       AuthorizedRepresentative[]
+  activityLogs         ActivityLog[]
+
+  @@index([collegeId])
+  @@index([status])
+}
+
+model OtpCode {
+  id          String     @id @default(cuid())
+  studentId   String?
+  email       String
+  purpose     OtpPurpose
+  codeHash    String
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  invalidated Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+
+  student Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose])
+  @@index([studentId, purpose])
+  @@index([expiresAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  studentId String
+  tokenHash String   @unique
+  expiresAt DateTime
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([expiresAt])
+}
+
+model LostReport {
+  id          String     @id @default(cuid())
+  collegeId   String
+  studentId   String
+  title       String
+  category    String
+  description String
+  location    String
+  lostAt      DateTime
+  status      ItemStatus @default(REPORTED)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  college         CollegeSettings  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  student         Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  photos          ItemPhoto[]
+  contactRequests ContactRequest[]
+
+  @@index([collegeId, status])
+  @@index([studentId])
+}
+
+model FoundReport {
+  id          String     @id @default(cuid())
+  collegeId   String
+  finderId    String
+  title       String
+  category    String
+  description String
+  location    String
+  foundAt     DateTime
+  status      ItemStatus @default(REPORTED)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  college              CollegeSettings       @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  finder               Student               @relation(fields: [finderId], references: [id], onDelete: Cascade)
+  photos               ItemPhoto[]
+  verificationQuestion VerificationQuestion?
+  verificationAttempts VerificationAttempt[]
+  contactRequests      ContactRequest[]
+  handoverRecord       HandoverRecord?
+  returnConfirmation   ReturnConfirmation?
+
+  @@index([collegeId, status])
+  @@index([finderId])
+}
+
+model ItemPhoto {
+  id            String   @id @default(cuid())
+  lostReportId  String?
+  foundReportId String?
+  storageKey    String
+  altText       String?
+  createdAt     DateTime @default(now())
+
+  lostReport  LostReport?  @relation(fields: [lostReportId], references: [id], onDelete: Cascade)
+  foundReport FoundReport? @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+
+  @@index([lostReportId])
+  @@index([foundReportId])
+}
+
+model ContactRequest {
+  id            String        @id @default(cuid())
+  requesterId   String
+  lostReportId  String?
+  foundReportId String?
+  status        RequestStatus @default(PENDING)
+  note          String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  requester   Student      @relation("RequesterContactRequests", fields: [requesterId], references: [id], onDelete: Cascade)
+  lostReport  LostReport?  @relation(fields: [lostReportId], references: [id], onDelete: Cascade)
+  foundReport FoundReport? @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+  messages    Message[]
+
+  @@index([requesterId])
+  @@index([lostReportId])
+  @@index([foundReportId])
+}
+
+model Message {
+  id               String   @id @default(cuid())
+  contactRequestId String
+  senderId         String
+  body             String
+  createdAt        DateTime @default(now())
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  sender         Student        @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId, createdAt])
+}
+
+model VerificationQuestion {
+  id            String   @id @default(cuid())
+  foundReportId String   @unique
+  prompt        String
+  answerHash    String
+  createdAt     DateTime @default(now())
+
+  foundReport FoundReport @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+}
+
+model VerificationAttempt {
+  id            String   @id @default(cuid())
+  foundReportId String
+  claimantId    String
+  passed        Boolean
+  createdAt     DateTime @default(now())
+
+  foundReport FoundReport @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+  claimant    Student     @relation(fields: [claimantId], references: [id], onDelete: Cascade)
+
+  @@index([foundReportId, claimantId])
+}
+
+model HandoverRecord {
+  id                       String         @id @default(cuid())
+  foundReportId            String         @unique
+  finderId                 String
+  ownerId                  String
+  method                   HandoverMethod
+  scheduledLocation        String?
+  depositedAtSecurityDeskAt DateTime?
+  authorizedRepId          String?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  foundReport   FoundReport              @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+  finder        Student                  @relation("FinderHandover", fields: [finderId], references: [id], onDelete: Cascade)
+  owner         Student                  @relation("OwnerHandover", fields: [ownerId], references: [id], onDelete: Cascade)
+  authorizedRep AuthorizedRepresentative? @relation(fields: [authorizedRepId], references: [id], onDelete: SetNull)
+
+  @@index([finderId])
+  @@index([ownerId])
+}
+
+model ReturnConfirmation {
+  id            String   @id @default(cuid())
+  foundReportId String   @unique
+  ownerId       String
+  confirmedAt   DateTime @default(now())
+  notes         String?
+
+  foundReport FoundReport @relation(fields: [foundReportId], references: [id], onDelete: Cascade)
+  owner       Student     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  studentId String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, readAt])
+}
+
+model AdminAccount {
+  id           String   @id @default(cuid())
+  collegeId    String
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  createdAt    DateTime @default(now())
+
+  college CollegeSettings @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  @@index([collegeId])
+}
+
+model SecurityDeskSettings {
+  id          String   @id @default(cuid())
+  collegeId   String   @unique
+  deskName    String
+  location    String
+  hoursNote   String?
+  isEnabled   Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+
+  college CollegeSettings @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+}
+
+model AuthorizedRepresentative {
+  id           String   @id @default(cuid())
+  studentId    String
+  repName      String
+  repEmail     String
+  relationNote String?
+  createdAt    DateTime @default(now())
+
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  handovers HandoverRecord[]
+
+  @@index([studentId])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  studentId String?
+  action    String
+  email     String?
+  ipAddress String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([action, createdAt])
+}
